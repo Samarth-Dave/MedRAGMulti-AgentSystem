@@ -1,0 +1,31 @@
+# ── Core utilities ──────────────────────────────────────────
+python-dotenv          # .env loading
+pydantic>=2.0          # data models
+httpx                  # async HTTP client
+
+# ── NLP / NER ───────────────────────────────────────────────
+spacy>=3.7
+scispacy>=0.5.4
+# After pip install, run:
+#   pip install https://s3-us-west-2.amazonaws.com/ai2-s2-scispacy/releases/v0.5.4/en_core_sci_lg-0.5.4.tar.gz
+#   pip install https://s3-us-west-2.amazonaws.com/ai2-s2-scispacy/releases/v0.5.4/en_ner_bc5cdr_md-0.5.4.tar.gz
+
+# ── PubMed / NCBI ───────────────────────────────────────────
+biopython              # Entrez E-utilities wrapper
+
+# ── Neo4j ───────────────────────────────────────────────────
+neo4j>=5.0             # official Python driver (sync + async)
+
+# ── LLM (Agent 4 constrained formatting) ────────────────────
+groq>=0.4
+
+# ── Google APIs (optional — for deliverable uploads) ────────
+google-auth
+google-auth-oauthlib
+google-auth-httplib2
+google-api-python-client
+
+# ── Testing ─────────────────────────────────────────────────
+pytest>=7.0
+pytest-asyncio>=0.23
+pytest-cov>=4.0
