@@ -16,8 +16,19 @@ biopython              # Entrez E-utilities wrapper
 # ── Neo4j ───────────────────────────────────────────────────
 neo4j>=5.0             # official Python driver (sync + async)
 
-# ── LLM (Agent 4 constrained formatting) ────────────────────
+# ── LLM (Agent 4 constrained formatting + HyDE + sub-query gen) ─
 groq>=0.4
+
+# ── v2: Multi-doc retrieval & re-ranking ─────────────────────
+rank-bm25              # BM25 sparse retrieval channel
+sentence-transformers  # Cross-encoder re-ranking (MiniLM) + BioLORD embeddings
+faiss-cpu              # Dense vector FAISS index for HyDE retrieval
+
+# ── v2: Real citation counts ──────────────────────────────────
+semanticscholar        # Semantic Scholar API client for real citation counts
+
+# ── v2: RAG evaluation metrics ────────────────────────────────
+ragas                  # RAGAS faithfulness / answer_relevancy / context_precision
 
 # ── Google APIs (optional — for deliverable uploads) ────────
 google-auth

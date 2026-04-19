@@ -59,13 +59,30 @@ async def check_clinicaltrials(client: httpx.AsyncClient) -> bool:
     """ClinicalTrials.gov v2 API — no key required."""
     url = "https://clinicaltrials.gov/api/v2/studies"
     params = {"query.term": "diabetes", "pageSize": 1}
+    headers = {
+        "User-Agent": "MedicalQA/1.0 (+local health-check)",
+        "Accept": "application/json",
+    }
     try:
-        r = await client.get(url, params=params, timeout=15)
+        r = await client.get(url, params=params, headers=headers, timeout=15)
         if r.status_code == 200:
             total = r.json().get("totalCount", 0)
             log.info(f"  ✓ ClinicalTrials.gov API — {total} studies found")
             return True
-        log.error(f"  ✗ ClinicalTrials.gov API — {r.status_code}")
+
+        # Fallback: retry with a minimal query payload in case fields/options are restricted.
+        fallback_params = {"query.term": "diabetes"}
+        r2 = await client.get(url, params=fallback_params, headers=headers, timeout=15)
+        if r2.status_code == 200:
+            total = r2.json().get("totalCount", 0)
+            log.info(f"  ✓ ClinicalTrials.gov API (fallback) — {total} studies found")
+            return True
+
+        log.error(
+            "  ✗ ClinicalTrials.gov API — "
+            f"primary={r.status_code}, fallback={r2.status_code}, "
+            f"body={r2.text[:200]}"
+        )
         return False
     except Exception as e:
         log.error(f"  ✗ ClinicalTrials.gov API — {e}")

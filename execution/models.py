@@ -1,6 +1,12 @@
 """
-models.py — Shared data models for the Medical QA multi-agent system.
-All inter-agent messages and data structures are defined here.
+models.py — Shared data models for the Medical QA multi-agent system (v2.0).
+
+v2 additions:
+  - QueryIntent: sub_queries, rxnorm_synonyms, intent_type
+  - Evidence: rrf_score, cross_encoder_score
+  - ValidationResult: kg_paths, contradiction_flag, self_rag_scores
+  - Answer: iteration_depth, needs_iteration, kg_paths
+  - AgentID: ITERATIVE_CONTROLLER
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ class MessageType(str, Enum):
     REJECT     = "REJECT"      # Any agent rejecting a query or paper
     ESCALATE   = "ESCALATE"    # Agent 1 or 4 escalating (unsafe / ambiguous)
     ANSWER     = "ANSWER"      # Agent 4 → Orchestrator (terminal)
+    ITERATE    = "ITERATE"     # Iterative controller → Agent 2 (follow-up loop)
 
 
 class EvidenceGrade(str, Enum):
@@ -32,11 +39,21 @@ class EvidenceGrade(str, Enum):
 
 
 class AgentID(str, Enum):
-    ORCHESTRATOR = "orchestrator"
-    QUERY_ANALYZER = "agent1_query_analyzer"
-    RETRIEVAL     = "agent2_retrieval_specialist"
-    VALIDATION    = "agent3_validation_specialist"
-    SYNTHESIS     = "agent4_synthesis_agent"
+    ORCHESTRATOR         = "orchestrator"
+    QUERY_ANALYZER       = "agent1_query_analyzer"
+    RETRIEVAL            = "agent2_retrieval_specialist"
+    VALIDATION           = "agent3_validation_specialist"
+    SYNTHESIS            = "agent4_synthesis_agent"
+    ITERATIVE_CONTROLLER = "iterative_controller"   # v2 NEW
+
+
+class IntentType(str, Enum):
+    """Broad category of the clinical query (v2)."""
+    CLINICAL_QUESTION = "clinical_question"
+    DRUG_QUERY        = "drug_query"
+    SAFETY_QUERY      = "safety_query"
+    DIAGNOSTIC_QUERY  = "diagnostic_query"
+    UNKNOWN           = "unknown"
 
 
 # ── Core Domain Objects ───────────────────────────────────────────────────────
@@ -47,21 +64,26 @@ class MedicalEntity(BaseModel):
     label: str                   # e.g. DISEASE, CHEMICAL, GENE, PROCEDURE
     cui: Optional[str] = None    # UMLS Concept Unique Identifier
     preferred_name: Optional[str] = None
+    rxnorm_synonyms: list[str] = Field(default_factory=list)  # v2: RXNORM synonyms
 
 
 class QueryIntent(BaseModel):
-    """Structured output of Agent 1 (Query Analyzer)."""
+    """Structured output of Agent 1 (Query Analyzer) — v2 extended."""
     raw_query: str
     entities: list[MedicalEntity] = Field(default_factory=list)
     is_medical: bool = True
     is_ambiguous: bool = False
-    clarification_needed: Optional[str] = None   # if ambiguous
-    primary_cuis: list[str] = Field(default_factory=list)  # top-level CUIs for search
-    domain_tags: list[str] = Field(default_factory=list)   # e.g. ["pharmacology", "cardiology"]
+    clarification_needed: Optional[str] = None
+    primary_cuis: list[str] = Field(default_factory=list)
+    domain_tags: list[str] = Field(default_factory=list)
+    # v2 additions
+    sub_queries: list[str] = Field(default_factory=list)          # atomic sub-questions
+    intent_type: IntentType = IntentType.UNKNOWN                  # classified intent
+    rxnorm_synonyms: dict[str, list[str]] = Field(default_factory=dict)  # entity→synonyms
 
 
 class Evidence(BaseModel):
-    """A single retrieved source (PubMed article, guideline, trial)."""
+    """A single retrieved source (PubMed article, guideline, trial) — v2 extended."""
     source_type: str             # "pubmed" | "clinicaltrials" | "guideline"
     title: str
     abstract: Optional[str] = None
@@ -76,17 +98,25 @@ class Evidence(BaseModel):
     credibility_score: float = 0.0 # 0.6*IF_norm + 0.2*Cite_norm + 0.1*Recency + 0.1*Author
     is_challenged: bool = False    # flagged by Agent 2 before forwarding
     challenge_reason: Optional[str] = None
+    # v2 additions
+    rrf_score: float = 0.0         # Reciprocal Rank Fusion score
+    cross_encoder_score: float = 0.0  # MiniLM cross-encoder relevance score
+    sub_query_source: Optional[str] = None  # which sub-query generated this result
+    semantic_scholar_id: Optional[str] = None  # for citation enrichment
 
 
 class EvidenceSet(BaseModel):
-    """Ranked collection of Evidence, output of Agent 2."""
+    """Ranked collection of Evidence, output of Agent 2 — v2 extended."""
     query_intent: QueryIntent
     items: list[Evidence] = Field(default_factory=list)
     total_retrieved: int = 0
+    # v2 additions
+    hyde_abstracts_used: int = 0    # how many HyDE hypothetical abstracts were generated
+    rrf_applied: bool = False        # whether RRF fusion was applied
 
 
 class ValidationResult(BaseModel):
-    """Per-evidence validation outcome from Agent 3."""
+    """Per-evidence validation outcome from Agent 3 — v2 extended."""
     evidence: Evidence
     grade: EvidenceGrade
     medlineplus_confirmed: bool = False
@@ -94,12 +124,20 @@ class ValidationResult(BaseModel):
     kg_contradiction: Optional[str] = None
     is_rejected: bool = False
     rejection_reason: Optional[str] = None
+    # v2 additions
+    kg_paths: list[str] = Field(default_factory=list)      # BFS multi-hop paths found
+    contradiction_flag: bool = False                         # contradicts another doc
+    contradiction_detail: Optional[str] = None
+    self_rag_scores: dict[str, float] = Field(default_factory=dict)  # IsRel/IsSup/IsUse
 
 
 class ValidationReport(BaseModel):
-    """Full output of Agent 3 (Validation Specialist)."""
+    """Full output of Agent 3 (Validation Specialist) — v2 extended."""
     query_intent: QueryIntent
     results: list[ValidationResult] = Field(default_factory=list)
+    # v2 additions
+    cluster_grade: Optional[str] = None     # aggregate grade across top-5 docs
+    cross_encoder_applied: bool = False
 
     @property
     def accepted(self) -> list[ValidationResult]:
@@ -119,10 +157,12 @@ class Citation(BaseModel):
     doi: Optional[str] = None
     nct_id: Optional[str] = None
     grade: str  # A/B/C/D
+    # v2 additions
+    kg_paths: list[str] = Field(default_factory=list)  # supporting KG chains
 
 
 class Answer(BaseModel):
-    """Terminal output of Agent 4 (Synthesis Agent)."""
+    """Terminal output of Agent 4 (Synthesis Agent) — v2 extended."""
     query: str
     answer_text: str
     citations: list[Citation] = Field(default_factory=list)
@@ -134,6 +174,11 @@ class Answer(BaseModel):
         "constitute medical advice. Always consult a qualified healthcare "
         "professional before making any medical decision."
     )
+    # v2 additions
+    iteration_depth: int = 0           # how many i-MedRAG iterations were used
+    needs_iteration: bool = False      # signal to iterative controller
+    kg_paths: list[str] = Field(default_factory=list)  # all KG chains found
+    self_rag_critique_rounds: int = 0  # SELF-RAG critique rounds applied
 
 
 # ── Inter-Agent Message Envelope ──────────────────────────────────────────────
@@ -146,3 +191,5 @@ class AgentMessage(BaseModel):
     message_type: MessageType
     payload: Any = None      # QueryIntent | EvidenceSet | ValidationReport | Answer | str
     reason: Optional[str] = None    # populated on REJECT / ESCALATE / CHALLENGE
+    # v2 additions
+    iteration: int = 0       # current iteration depth (for iterative controller)

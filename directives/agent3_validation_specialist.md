@@ -1,44 +1,70 @@
-# Agent 3 — Validation Specialist
+# Agent 3 — Validation Specialist Directive (v2.0)
 
-## Goal
-Fact-check each evidence item using MedlinePlus and the Neo4j Knowledge Graph. Assign deterministic evidence grades (A/B/C/D). Reject papers with contradictions or critically low credibility.
+## Purpose
 
-**NO LLM IS USED IN THIS AGENT.**
+Agent 3 re-ranks the top-15 candidates from Agent 2 using a local cross-encoder, validates each against MedlinePlus and the Neo4j Knowledge Graph (BFS multi-hop, 3 hops), detects contradictions across documents, and computes both per-document and cluster-level GRADE.
 
-## Script
-`execution/agent3_validation_specialist.py` → class `ValidationSpecialistAgent`
+NO LLM IS USED IN THIS AGENT. All logic is deterministic or local-model-based.
 
 ## Inputs
-- `AgentMessage` with `message_type=EVIDENCE`, `payload=EvidenceSet`
-- `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` in `.env`
 
-## Processing Steps (per evidence item, concurrent)
-1. **MedlinePlus check**: Map QueryIntent CUIs → ICD-10 codes → query MedlinePlus Connect API
-2. **Neo4j consistency check**: Run Cypher to detect Drug+Condition contradictions
-3. **Grade assignment** (deterministic rules):
-   - A: PubMed + credibility ≥ 0.70
-   - B: PubMed + credibility ≥ 0.50, OR ClinicalTrial
-   - C: Guideline, OR PubMed + credibility ≥ 0.35
-   - D: anything else
-4. **Reject** if: KG contradiction found OR (non-guideline AND credibility < 0.25)
-5. Emit `VALIDATION` or `REJECT`
+- `EvidenceSet` from Agent 2 (15 candidates with `rrf_score`, `cross_encoder_score`)
 
 ## Outputs
-| Message | Recipient | When |
-|---|---|---|
-| `VALIDATION` | Agent 4 | ≥1 accepted item remains |
-| `REJECT` | Orchestrator | All items rejected |
 
-## Evidence Grading Reference
-| Grade | Equivalent study type | Credibility threshold |
-|---|---|---|
-| A | RCT / systematic review | ≥ 0.70 (PubMed) |
-| B | Cohort / case-control / trial | ≥ 0.50 (PubMed), or ClinicalTrial |
-| C | Expert consensus / guideline | Any guideline, or PubMed ≥ 0.35 |
-| D | Case report / low quality | < 0.35 |
+- **VALIDATION** message to Agent 4 with `ValidationReport`
+- **REJECT** to Orchestrator if all items rejected
 
-## Edge Cases & Notes
-- **CUI → ICD-10 mapping**: `_UMLS_TO_ICD10` dict in script covers the seeded conditions. Extend as more conditions are added to Neo4j.
-- **MedlinePlus limit**: Returns topics by ICD-10 code. If CUI has no ICD-10 mapping, MedlinePlus check is skipped (item still passes).
-- **Neo4j contradiction heuristic**: Detects co-mention of contraindicated drugs with combined-use language. False positive rate is low; tune `combined_signals` list as needed.
-- **Concurrency**: All validations run concurrently via `asyncio.gather`. Neo4j async driver is reused across calls (single driver instance per agent).
+## Tools / Scripts
+
+- `execution/agent3_validation_specialist.py`
+- `sentence-transformers`: CrossEncoder `ms-marco-MiniLM-L-6-v2` (local, ~70MB)
+- MedlinePlus Connect API: `https://connect.medlineplus.gov/service` (free)
+- Neo4j async driver: BFS multi-hop traversal (requires running Neo4j + `NEO4J_URI/USER/PASSWORD`)
+- scikit-learn TF-IDF: contradiction detection (installed as sklearn dep)
+
+## v2 Processing Flow
+
+1. **Cross-encoder re-ranking**: Score all 15 candidates vs original query using MiniLM → keep top 8
+2. **Concurrent validation** (for each of 8 candidates):
+   - MedlinePlus CUI → ICD-10 cross-check
+   - Neo4j contraindication check (v1 logic retained)
+   - Assign per-document GRADE (A/B/C/D)
+   - Reject if KG contradiction or credibility < 0.25
+3. **BFS multi-hop KG traversal**: Cypher BFS up to 3 hops from entity CUIs; collect path strings (e.g., "Metformin→TREATS→Type 2 Diabetes→HAS_SYMPTOM→Polyuria")
+4. **Contradiction detection**: TF-IDF cosine similarity across accepted abstracts + polarity signals → downgrade contradicting documents by one grade
+5. **Cluster-level grade**: Weighted average of top-5 accepted docs → aggregate "A"/"B"/"C"/"D"
+6. Emit ValidationReport with `cluster_grade`, `cross_encoder_applied`, `kg_paths` per result
+
+## GRADE Assignment (per document)
+
+| Grade | Criteria |
+|---|---|
+| A | `source_type=pubmed` AND `credibility_score ≥ 0.70` |
+| B | `source_type=pubmed AND credibility ≥ 0.50` OR `source_type=clinicaltrials` |
+| C | `source_type=guideline` OR `pubmed AND credibility ≥ 0.35` |
+| D | Anything else |
+
+**Cluster grade**: Weighted average over top-5 surviving docs (A=1.0, B=0.75, C=0.5, D=0.25)
+
+## ValidationResult Fields (v2)
+
+| Field | Description |
+|---|---|
+| `kg_paths` | List of BFS path strings (NEW v2) |
+| `contradiction_flag` | True if document contradicts another (NEW v2) |
+| `contradiction_detail` | Description of the contradiction (NEW v2) |
+| `self_rag_scores` | Populated by Agent 4 SELF-RAG critique |
+
+## Edge Cases
+
+- cross-encoder not installed: fall back to RRF + credibility sort, keep top 8
+- Contradiction detector (sklearn) not installed: skipped gracefully
+- BFS traversal fails (Neo4j error): empty `kg_paths` returned; validation continues
+- All 8 candidates rejected: REJECT to Orchestrator
+
+## Research Basis
+
+- MEGA-RAG (Xu et al., PMC 2025): cluster-level grading over evidence pool
+- GraphRAG Survey (ACM TOIS 2025): multi-hop path granularity retrieval
+- MedRAG-KG (Zhao et al., WWW 2025): 4-tier hierarchy for BFS reasoning

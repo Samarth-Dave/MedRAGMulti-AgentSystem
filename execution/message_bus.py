@@ -45,6 +45,7 @@ class MessageBus:
         self._queue: asyncio.Queue[AgentMessage] = asyncio.Queue()
         self._handlers: dict[AgentID, AgentHandler] = {}
         self._history: list[AgentMessage] = []
+        self._last_intent = None   # F2 FIX: stores QueryIntent from Agent 1 output
 
     # ── Registration ──────────────────────────────────────────────────────────
 
@@ -113,6 +114,9 @@ class MessageBus:
                     try:
                         reply = await handler(message)
                         if reply is not None:
+                            # F2 FIX: capture QueryIntent when Agent 1 emits INTENT
+                            if reply.message_type == MessageType.INTENT:
+                                self._last_intent = reply.payload
                             await self.publish(reply)
                     except Exception as exc:
                         log.exception(
@@ -140,3 +144,8 @@ class MessageBus:
     def history(self) -> list[AgentMessage]:
         """Full ordered list of all messages that passed through the bus."""
         return list(self._history)
+
+    @property
+    def last_intent(self):
+        """The most recent QueryIntent produced by Agent 1 (for iterative controller)."""
+        return self._last_intent
