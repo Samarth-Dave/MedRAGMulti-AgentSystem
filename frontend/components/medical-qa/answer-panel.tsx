@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { AlertTriangle, X, FileText, FlaskConical, RotateCcw, Copy, Check, Share2 } from "lucide-react";
+import { AlertTriangle, X, FileText, FlaskConical, RotateCcw, Copy, Check, Share2, Printer, Zap } from "lucide-react";
 import { ConfidenceArc } from "./confidence-arc";
 import { CitationCard } from "./citation-card";
 import { StreamingAnswer } from "./streaming-answer";
@@ -195,9 +195,21 @@ export function AnswerPanel({ result, isVisible, onReset, currentQuery, onSubmit
       transition={{ duration: 0.5, ease: [0.34, 1.56, 0.64, 1] }}
     >
       {/* Action Bar */}
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="font-serif text-2xl text-forest">Results</h2>
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between mb-4 gap-4 print:hidden">
+        <div className="flex items-center gap-3">
+          <h2 className="font-serif text-2xl text-forest">Results</h2>
+          {result.isCached && (
+            <motion.div
+              initial={{ scale: 0.8, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="flex items-center gap-1.5 px-3 py-1 bg-amber-caution/10 text-amber-700 rounded-full text-xs font-medium border border-amber-caution/20 mt-1"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              Served from local cache
+            </motion.div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -226,6 +238,15 @@ export function AnswerPanel({ result, isVisible, onReset, currentQuery, onSubmit
             Share
           </Button>
           <Button
+            variant="outline"
+            size="sm"
+            onClick={() => window.print()}
+            className="border-mist hover:border-sage hover:bg-foam"
+          >
+            <Printer className="w-4 h-4 mr-1.5" />
+            Export PDF
+          </Button>
+          <Button
             onClick={onReset}
             className="bg-forest hover:bg-forest/90 text-white"
             size="sm"
@@ -236,7 +257,14 @@ export function AnswerPanel({ result, isVisible, onReset, currentQuery, onSubmit
         </div>
       </div>
 
-      <div className="bg-white border border-mist rounded-2xl shadow-sm overflow-hidden">
+      {/* Print-only query header */}
+      <div className="hidden print:block mb-6">
+        <h1 className="text-3xl font-serif text-forest mb-2">MedQA Intelligence Report</h1>
+        <p className="text-sm text-slate"><strong>Query:</strong> {currentQuery}</p>
+        <p className="text-sm text-slate"><strong>Date:</strong> {new Date().toLocaleDateString()}</p>
+      </div>
+
+      <div className="bg-white border border-mist rounded-2xl shadow-sm overflow-hidden print:border-none print:shadow-none">
         {/* Stats Header */}
         <div className="grid grid-cols-3 gap-4 p-6 bg-foam/50 border-b border-mist">
           <div className="flex flex-col items-center">

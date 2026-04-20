@@ -7,10 +7,11 @@ import { TypewriterCycle } from "./typewriter-cycle";
 
 interface HeroSectionProps {
   onSubmit: (query: string) => void;
+  onCancel?: () => void;
   isLoading?: boolean;
 }
 
-export function HeroSection({ onSubmit, isLoading }: HeroSectionProps) {
+export function HeroSection({ onSubmit, onCancel, isLoading }: HeroSectionProps) {
   const titleWords = ["Medical", "Intelligence", "Query", "System"];
 
   return (
@@ -59,7 +60,7 @@ export function HeroSection({ onSubmit, isLoading }: HeroSectionProps) {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.6 }}
         >
-          <QueryInput onSubmit={onSubmit} isLoading={isLoading} />
+          <QueryInput onSubmit={onSubmit} onCancel={onCancel} isLoading={isLoading} />
         </motion.div>
 
         {/* Typewriter examples */}

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 interface StreamingAnswerProps {
   text: string;
@@ -34,17 +36,11 @@ export function StreamingAnswer({ text, speed = 15 }: StreamingAnswerProps) {
   }, [text, speed]);
 
   return (
-    <div className="prose prose-slate prose-sm max-w-none">
-      <p className="text-slate leading-relaxed">
-        {displayText}
-        {!isComplete && (
-          <motion.span
-            className="inline-block w-0.5 h-4 bg-sage ml-1 align-middle"
-            animate={{ opacity: [1, 0] }}
-            transition={{ duration: 0.5, repeat: Infinity }}
-          />
-        )}
-      </p>
+    <div className="prose prose-slate prose-sm md:prose-base max-w-none prose-headings:font-serif prose-headings:text-forest prose-a:text-forest prose-a:no-underline hover:prose-a:underline prose-li:marker:text-mint">
+      {/* We append a visible cursor text symbol if not complete */}
+      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+        {displayText + (isComplete ? "" : " ▍")}
+      </ReactMarkdown>
     </div>
   );
 }

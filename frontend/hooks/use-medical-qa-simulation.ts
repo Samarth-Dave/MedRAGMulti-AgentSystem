@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AgentState,
   ApiHealth,
@@ -9,6 +9,7 @@ import type {
 } from "@/components/medical-qa/types";
 import { initialAgents } from "@/components/medical-qa/types";
 import { fetchBackendHealth, submitMedicalQuery } from "@/lib/medical-qa-api";
+import { getCachedResult, setCachedResult } from "@/lib/query-cache";
 
 const HISTORY_STORAGE_KEY = "medqa-query-history";
 
@@ -132,6 +133,8 @@ export function useMedicalQASimulation() {
   const [isApiConnected, setIsApiConnected] = useState(false);
   const [apiHealth, setApiHealth] = useState<ApiHealth | null>(null);
   const [lastHealthCheckAt, setLastHealthCheckAt] = useState<Date | null>(null);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -261,22 +264,67 @@ export function useMedicalQASimulation() {
       setProgress(0);
       setAgents(initialAgents);
 
+      abortControllerRef.current?.abort();
+      const abortController = new AbortController();
+      abortControllerRef.current = abortController;
+
       setTimeout(() => {
         const pipelineSection = document.querySelector('[aria-label="Agent Pipeline Status"]');
         pipelineSection?.scrollIntoView({ behavior: "smooth", block: "center" });
       }, 100);
 
-      const backendPromise = submitMedicalQuery(query).catch((error: Error) => {
+      // ── Cache check ────────────────────────────────────────────────────────
+      const cached = await getCachedResult(query);
+      if (cached) {
+        // Instant replay: fast-forward pipeline animation then show cached result
+        for (let index = 0; index < 4; index += 1) {
+          if (abortController.signal.aborted) return;
+          await processAgent(index);
+        }
+        if (abortController.signal.aborted) return;
+        cached.isCached = true;
+        setResult(cached);
+        finalizePipeline(cached);
+        setShowAnswer(true);
+        setIsProcessing(false);
+        setIsApiConnected(true);
+
+        setTimeout(() => {
+          const answerSection =
+            document
+              .querySelector('[aria-label="Agent Pipeline Status"]')
+              ?.parentElement?.nextElementSibling;
+          answerSection?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 100);
+
+        const historyItem: HistoryItem = {
+          id: Date.now().toString(),
+          query,
+          timestamp: new Date(),
+          status: cached.status,
+          result: cached,
+        };
+        setHistory((prev) => [historyItem, ...prev]);
+        return;
+      }
+
+      // ── Live backend call ──────────────────────────────────────────────────
+      const backendPromise = submitMedicalQuery(query, { signal: abortController.signal }).catch((error: Error) => {
+        if (error.name === "AbortError") {
+          return null; // Silent failure on abort
+        }
         setIsApiConnected(false);
         return fallbackResult(query, error.message);
       });
 
       for (let index = 0; index < 4; index += 1) {
+        if (abortController.signal.aborted) return;
         await processAgent(index);
         await new Promise((resolve) => window.setTimeout(resolve, 220));
       }
 
       const queryResult = await backendPromise;
+      if (abortController.signal.aborted || !queryResult) return;
       setResult(queryResult);
       finalizePipeline(queryResult);
       setShowAnswer(true);
@@ -286,6 +334,8 @@ export function useMedicalQASimulation() {
         await checkApiHealth();
       } else {
         setIsApiConnected(true);
+        // Persist to IndexedDB cache (only answered queries)
+        void setCachedResult(query, queryResult);
       }
 
       setTimeout(() => {
@@ -309,6 +359,7 @@ export function useMedicalQASimulation() {
   );
 
   const reset = useCallback(() => {
+    abortControllerRef.current?.abort();
     setAgents(initialAgents);
     setProgress(0);
     setIsProcessing(false);
@@ -316,6 +367,14 @@ export function useMedicalQASimulation() {
     setShowAnswer(false);
     setResult(null);
     setCurrentQuery("");
+  }, []);
+
+  const cancelQuery = useCallback(() => {
+    abortControllerRef.current?.abort();
+    setIsProcessing(false);
+    setShowPipeline(false);
+    setAgents(initialAgents);
+    setProgress(0);
   }, []);
 
   const loadHistoryItem = useCallback(
@@ -355,6 +414,7 @@ export function useMedicalQASimulation() {
     apiHealth,
     lastHealthCheckAt,
     submitQuery,
+    cancelQuery,
     reset,
     loadHistoryItem,
     deleteHistoryItem,

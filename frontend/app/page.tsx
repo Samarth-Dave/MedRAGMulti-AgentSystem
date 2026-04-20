@@ -33,6 +33,7 @@ export default function MedicalQAPage() {
     apiHealth,
     lastHealthCheckAt,
     submitQuery,
+    cancelQuery,
     reset,
     loadHistoryItem,
     deleteHistoryItem,
@@ -77,7 +78,7 @@ export default function MedicalQAPage() {
       {/* Main Content */}
       <main className="relative">
         {/* Hero Section */}
-        <HeroSection onSubmit={submitQuery} isLoading={isProcessing} />
+        <HeroSection onSubmit={submitQuery} onCancel={cancelQuery} isLoading={isProcessing} />
 
         {/* Agent Pipeline */}
         <AgentPipeline

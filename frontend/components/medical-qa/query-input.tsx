@@ -7,16 +7,18 @@ import { Button } from "@/components/ui/button";
 
 interface QueryInputProps {
   onSubmit: (query: string) => void;
+  onCancel?: () => void;
   isLoading?: boolean;
 }
 
-export function QueryInput({ onSubmit, isLoading = false }: QueryInputProps) {
+export function QueryInput({ onSubmit, onCancel, isLoading = false }: QueryInputProps) {
   const [query, setQuery] = useState("");
   const [isFocused, setIsFocused] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (query.trim() && !isLoading) {
+    if (isLoading) return;
+    if (query.trim()) {
       onSubmit(query.trim());
       setQuery(""); // Clear input after submission
     }
@@ -44,20 +46,28 @@ export function QueryInput({ onSubmit, isLoading = false }: QueryInputProps) {
           className="w-full px-5 py-4 pr-32 text-base bg-white border border-mist rounded-xl focus:outline-none focus:border-sage transition-colors text-slate placeholder:text-slate/50"
           disabled={isLoading}
           aria-label="Enter your medical question"
+          suppressHydrationWarning
         />
         <div className="absolute right-2 top-1/2 -translate-y-1/2">
           <Button
-            type="submit"
-            disabled={!query.trim() || isLoading}
-            className="bg-forest hover:bg-forest/90 text-white px-5 py-2 rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+            type={isLoading ? "button" : "submit"}
+            onClick={isLoading ? onCancel : undefined}
+            disabled={!isLoading && !query.trim()}
+            className={
+              isLoading
+                ? "bg-destructive hover:bg-destructive/90 text-white px-5 py-2 rounded-lg transition-all duration-200"
+                : "bg-forest hover:bg-forest/90 text-white px-5 py-2 rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+            }
           >
             {isLoading ? (
               <motion.div
                 initial={{ scale: 0.9 }}
                 animate={{ scale: 1 }}
                 transition={{ duration: 0.2 }}
+                className="flex items-center gap-2"
               >
                 <Loader2 className="w-4 h-4 animate-spin" />
+                Cancel
               </motion.div>
             ) : (
               <span className="flex items-center gap-2">

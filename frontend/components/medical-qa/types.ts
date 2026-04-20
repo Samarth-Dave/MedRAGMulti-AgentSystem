@@ -41,6 +41,7 @@ export interface QueryResult {
   terminalAgent?: string;
   escalationReason?: string;
   rejectionReason?: string;
+  isCached?: boolean;
 }
 
 export interface HistoryItem {

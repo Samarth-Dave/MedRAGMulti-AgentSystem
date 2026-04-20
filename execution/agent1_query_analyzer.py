@@ -233,11 +233,42 @@ def extract_entities(text: str) -> list[dict]:
 
 # ── Domain classification ─────────────────────────────────────────────────────
 
-def is_medical_query(entities: list[MedicalEntity]) -> bool:
+# Broad keyword fallback — catches medical queries when spaCy NER returns 0 entities
+# (e.g. when the model is loaded in a subprocess with a different working directory)
+_MEDICAL_KEYWORDS = {
+    # conditions
+    "diabetes", "cancer", "hypertension", "infection", "tumour", "tumor",
+    "stroke", "asthma", "arthritis", "pneumonia", "sepsis", "anemia", "anaemia",
+    "hepatitis", "cirrhosis", "fibrosis", "carcinoma", "lymphoma", "leukemia",
+    "dementia", "alzheimer", "parkinson", "epilepsy", "migraine", "lupus",
+    "psoriasis", "eczema", "thyroid", "obesity", "depression", "anxiety",
+    # drugs / pharmacology
+    "metformin", "insulin", "aspirin", "warfarin", "statin", "antibiotic",
+    "vaccine", "medication", "drug", "dose", "dosage", "mg", "tablet", "injection",
+    "chemotherapy", "immunotherapy", "steroid", "opioid", "analgesic",
+    # clinical terms
+    "treatment", "therapy", "diagnosis", "symptom", "prognosis", "surgery",
+    "clinical", "medical", "patient", "disease", "disorder", "syndrome",
+    "condition", "chronic", "acute", "pathology", "etiology", "epidemiology",
+    "complication", "contraindication", "side effect", "adverse",
+    # body / anatomy
+    "heart", "lung", "liver", "kidney", "brain", "blood", "bone", "muscle",
+    "nerve", "artery", "vein", "immune", "hormone", "enzyme", "receptor",
+}
+
+
+def _keyword_medical_check(raw_query: str) -> bool:
+    """Keyword-based fallback: returns True if query contains known medical terms."""
+    q = raw_query.lower()
+    return any(kw in q for kw in _MEDICAL_KEYWORDS)
+
+
+def is_medical_query(entities: list[MedicalEntity], raw_query: str = "") -> bool:
     """
     Returns True if the query contains medical entities.
     Accepts entities identified by spaCy NER (bc5cdr labels) even if
     UMLS CUI resolution timed out.
+    Falls back to keyword matching when NER returns no entities (e.g. subprocess context).
     """
     medical_labels = {
         "DISEASE",
@@ -254,7 +285,15 @@ def is_medical_query(entities: list[MedicalEntity]) -> bool:
         return True
 
     resolved = [e for e in entities if e.cui is not None]
-    return len(resolved) >= MIN_ENTITIES_FOR_MEDICAL
+    if len(resolved) >= MIN_ENTITIES_FOR_MEDICAL:
+        return True
+
+    # Fallback: keyword check (handles cases where NER finds 0 entities)
+    if raw_query and _keyword_medical_check(raw_query):
+        log.debug("[Agent1] NER found 0 entities but keyword check passed — treating as medical.")
+        return True
+
+    return False
 
 
 def detect_ambiguity(raw_query: str, entities: list[MedicalEntity]) -> tuple[bool, str | None]:
@@ -348,7 +387,7 @@ class QueryAnalyzerAgent:
                 rxnorm_map[ent_dict["text"]] = synonyms
 
         # ── Step 3: Domain check — REJECT if not medical ─────────────────────
-        if not is_medical_query(medical_entities):
+        if not is_medical_query(medical_entities, raw_query):
             log.info("[Agent1] REJECT — no medical entities found.")
             return AgentMessage(
                 sender=AgentID.QUERY_ANALYZER,
