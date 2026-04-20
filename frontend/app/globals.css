@@ -1,0 +1,305 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --font-figtree: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-dm-serif: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-jetbrains: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+
+  /* Medical Color Palette */
+  --forest: #1D6A45;
+  --sage: #4CAF7D;
+  --mint: #A8D5B5;
+  --foam: #E8F5EE;
+  --white: #FAFFFE;
+  --slate: #2E3D35;
+  --mist: #C8DDD0;
+  --amber-caution: #E8A317;
+  --crimson-alert: #C0392B;
+  --info-blue: #2980B9;
+  --confidence-hi: #27AE60;
+  --confidence-md: #F39C12;
+  --confidence-lo: #E74C3C;
+  
+  /* Semantic tokens mapped to medical palette */
+  --background: var(--white);
+  --foreground: var(--slate);
+  --card: var(--white);
+  --card-foreground: var(--slate);
+  --popover: var(--white);
+  --popover-foreground: var(--slate);
+  --primary: var(--forest);
+  --primary-foreground: var(--white);
+  --secondary: var(--foam);
+  --secondary-foreground: var(--forest);
+  --muted: var(--foam);
+  --muted-foreground: #5A6B61;
+  --accent: var(--mint);
+  --accent-foreground: var(--forest);
+  --destructive: var(--crimson-alert);
+  --destructive-foreground: var(--white);
+  --border: var(--mist);
+  --input: var(--mist);
+  --ring: var(--sage);
+  --chart-1: var(--forest);
+  --chart-2: var(--sage);
+  --chart-3: var(--mint);
+  --chart-4: var(--info-blue);
+  --chart-5: var(--amber-caution);
+  --radius: 0.625rem;
+  --sidebar: var(--foam);
+  --sidebar-foreground: var(--slate);
+  --sidebar-primary: var(--forest);
+  --sidebar-primary-foreground: var(--white);
+  --sidebar-accent: var(--mint);
+  --sidebar-accent-foreground: var(--forest);
+  --sidebar-border: var(--mist);
+  --sidebar-ring: var(--sage);
+}
+
+.dark {
+  --background: #0D1F15;
+  --foreground: var(--foam);
+  --card: #142A1D;
+  --card-foreground: var(--foam);
+  --popover: #142A1D;
+  --popover-foreground: var(--foam);
+  --primary: var(--sage);
+  --primary-foreground: #0D1F15;
+  --secondary: #1D3326;
+  --secondary-foreground: var(--mint);
+  --muted: #1D3326;
+  --muted-foreground: var(--mist);
+  --accent: #1D3326;
+  --accent-foreground: var(--mint);
+  --destructive: var(--crimson-alert);
+  --destructive-foreground: var(--white);
+  --border: #2E4A3A;
+  --input: #2E4A3A;
+  --ring: var(--sage);
+  --chart-1: var(--sage);
+  --chart-2: var(--mint);
+  --chart-3: var(--forest);
+  --chart-4: var(--info-blue);
+  --chart-5: var(--amber-caution);
+  --sidebar: #0D1F15;
+  --sidebar-foreground: var(--foam);
+  --sidebar-primary: var(--sage);
+  --sidebar-primary-foreground: #0D1F15;
+  --sidebar-accent: #1D3326;
+  --sidebar-accent-foreground: var(--mint);
+  --sidebar-border: #2E4A3A;
+  --sidebar-ring: var(--sage);
+}
+
+@theme inline {
+  --font-sans: var(--font-figtree);
+  --font-serif: var(--font-dm-serif);
+  --font-mono: var(--font-jetbrains);
+  
+  /* Medical color utilities */
+  --color-forest: var(--forest);
+  --color-sage: var(--sage);
+  --color-mint: var(--mint);
+  --color-foam: var(--foam);
+  --color-slate: var(--slate);
+  --color-mist: var(--mist);
+  --color-amber-caution: var(--amber-caution);
+  --color-crimson-alert: var(--crimson-alert);
+  --color-info-blue: var(--info-blue);
+  --color-confidence-hi: var(--confidence-hi);
+  --color-confidence-md: var(--confidence-md);
+  --color-confidence-lo: var(--confidence-lo);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* Pipeline connector animation */
+@keyframes dash-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+
+/* Pulse animation for processing state */
+@keyframes pulse-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(76, 175, 125, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(76, 175, 125, 0);
+  }
+}
+
+/* Grid background animation */
+@keyframes grid-move {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 30px 30px;
+  }
+}
+
+/* Typewriter cursor blink */
+@keyframes cursor-blink {
+  0%, 50% {
+    opacity: 1;
+  }
+  51%, 100% {
+    opacity: 0;
+  }
+}
+
+/* SVG checkmark draw */
+@keyframes draw-check {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Agent card glow */
+@keyframes border-glow {
+  0%, 100% {
+    border-color: var(--sage);
+  }
+  50% {
+    border-color: var(--mint);
+  }
+}
+
+/* Confidence arc draw */
+@keyframes draw-arc {
+  from {
+    stroke-dashoffset: 251.2;
+  }
+}
+
+.animate-dash-flow {
+  animation: dash-flow 1.2s linear infinite;
+}
+
+.animate-pulse-glow {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+.animate-grid-move {
+  animation: grid-move 20s linear infinite;
+}
+
+.animate-cursor-blink {
+  animation: cursor-blink 1s step-end infinite;
+}
+
+.animate-draw-check {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: draw-check 0.4s ease-out forwards;
+}
+
+.animate-border-glow {
+  animation: border-glow 2s ease-in-out infinite;
+}
+
+/* Medical grid pattern background */
+.medical-grid-bg {
+  background-image: 
+    linear-gradient(to right, var(--mist) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--mist) 1px, transparent 1px);
+  background-size: 30px 30px;
+}
+
+/* Terminal style for agent logs */
+.agent-terminal {
+  background: #0D1F15;
+  color: var(--sage);
+  font-family: var(--font-mono);
+}
+
+/* Status badge styles */
+.badge-answered {
+  background: var(--foam);
+  color: var(--forest);
+  border: 1px solid var(--mint);
+}
+
+.badge-escalated {
+  background: #FEF9E7;
+  color: #7D6608;
+  border: 1px solid #F9E79F;
+}
+
+.badge-rejected {
+  background: #FDEDEC;
+  color: #922B21;
+  border: 1px solid #F5B7B1;
+}
+
+.badge-processing {
+  background: #EBF5FB;
+  color: #1A5276;
+  border: 1px solid #A9CCE3;
+}
+
+.badge-waiting {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  border: 1px solid var(--border);
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  .animate-dash-flow,
+  .animate-pulse-glow,
+  .animate-grid-move,
+  .animate-cursor-blink,
+  .animate-draw-check,
+  .animate-border-glow {
+    animation: none;
+  }
+}

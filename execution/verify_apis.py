@@ -60,8 +60,9 @@ async def check_clinicaltrials(client: httpx.AsyncClient) -> bool:
     url = "https://clinicaltrials.gov/api/v2/studies"
     params = {"query.term": "diabetes", "pageSize": 1}
     headers = {
-        "User-Agent": "MedicalQA/1.0 (+local health-check)",
-        "Accept": "application/json",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+    "Accept": "application/json",
+    "Connection": "close"
     }
     try:
         r = await client.get(url, params=params, headers=headers, timeout=15)
