@@ -138,6 +138,15 @@ class MessageBus:
                 f"Message history: {[m.message_type for m in self._history]}"
             )
 
+    def reset(self) -> None:
+        """
+        Reset queue and history for a fresh run.
+        Keeps last_intent so iterative follow-ups can reuse Agent 1 output.
+        """
+        self._queue = asyncio.Queue()
+        self._history = []
+        log.debug("[BUS] Bus reset for next iteration.")
+
     # ── Introspection ─────────────────────────────────────────────────────────
 
     @property

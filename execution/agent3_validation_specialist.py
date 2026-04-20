@@ -81,7 +81,7 @@ def _get_cross_encoder():
             import os as _os
             _os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
             _cross_encoder = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
-            log.info("[Agent3] Loaded cross-encoder ms-marco-MiniLM-L-6-v2.")
+            log.debug("[Agent3] Loaded cross-encoder ms-marco-MiniLM-L-6-v2.")
         except ImportError:
             log.warning("[Agent3] sentence-transformers not installed. Cross-encoder disabled.")
             _ce_load_failed = True
@@ -106,7 +106,9 @@ def preload_cross_encoder() -> bool:
     Returns True if loaded successfully, False otherwise.
     """
     global _ce_load_failed
-    _ce_load_failed = False  # reset so a clean sync load can proceed
+    if _cross_encoder is not None:
+        return True
+    _ce_load_failed = False  # reset only if model is not loaded yet
     model = _get_cross_encoder()
     return model is not None
 
@@ -133,7 +135,7 @@ def rerank_with_cross_encoder(
         for ev, score in zip(candidates, scores):
             ev.cross_encoder_score = round(float(score), 4)
         ranked = sorted(candidates, key=lambda e: e.cross_encoder_score, reverse=True)
-        log.info(
+        log.debug(
             f"[Agent3] Cross-encoder re-ranked {len(candidates)} → keeping top {keep}. "
             f"Best score: {ranked[0].cross_encoder_score:.3f}"
         )
@@ -211,7 +213,7 @@ def detect_contradictions(evidence_items: list[Evidence]) -> dict[int, str]:
         log.warning(f"[Agent3] Contradiction detector error: {e}")
 
     if flagged:
-        log.info(f"[Agent3] Contradiction detector flagged {len(flagged)} documents.")
+        log.debug(f"[Agent3] Contradiction detector flagged {len(flagged)} documents.")
     return flagged
 
 
@@ -466,7 +468,7 @@ class ValidationSpecialistAgent:
         intent     = evidence_set.query_intent
         entity_cuis = intent.primary_cuis
 
-        log.info(f"[Agent3] Received {len(evidence_set.items)} candidates for validation.")
+        log.debug(f"[Agent3] Received {len(evidence_set.items)} candidates for validation.")
 
         # ── Step 1: Cross-encoder re-ranking (v2) ───────────────────────────
         candidates = rerank_with_cross_encoder(
@@ -474,7 +476,7 @@ class ValidationSpecialistAgent:
             candidates=evidence_set.items,
             keep=CROSS_ENCODER_KEEP,
         )
-        log.info(f"[Agent3] After cross-encoder: {len(candidates)} candidates.")
+        log.debug(f"[Agent3] After cross-encoder: {len(candidates)} candidates.")
 
         driver = await self._get_driver()
         validation_results: list[ValidationResult] = []
@@ -507,7 +509,7 @@ class ValidationSpecialistAgent:
                 grade_order = [EvidenceGrade.A, EvidenceGrade.B, EvidenceGrade.C, EvidenceGrade.D]
                 current_idx = grade_order.index(result.grade) if result.grade in grade_order else 3
                 result.grade = grade_order[min(current_idx + 1, 3)]
-                log.info(f"[Agent3] Downgraded '{result.evidence.title[:40]}' due to contradiction.")
+                log.debug(f"[Agent3] Downgraded '{result.evidence.title[:40]}' due to contradiction.")
 
         # ── Step 4: BFS multi-hop KG paths for all CUIs (v2) ────────────────
         kg_paths = await run_bfs_multihop(entity_cuis, driver)
@@ -518,7 +520,7 @@ class ValidationSpecialistAgent:
 
         accepted  = [r for r in validation_results if not r.is_rejected]
         rejected_count = len(validation_results) - len(accepted)
-        log.info(f"[Agent3] Accepted: {len(accepted)}, Rejected: {rejected_count}")
+        log.debug(f"[Agent3] Accepted: {len(accepted)}, Rejected: {rejected_count}")
 
         if not accepted:
             return AgentMessage(
@@ -535,7 +537,7 @@ class ValidationSpecialistAgent:
 
         # ── Step 5: Cluster-level grade (v2) ─────────────────────────────────
         cluster_grade = compute_cluster_grade(validation_results)
-        log.info(f"[Agent3] Cluster grade: {cluster_grade}")
+        log.debug(f"[Agent3] Cluster grade: {cluster_grade}")
 
         report = ValidationReport(
             query_intent=intent,

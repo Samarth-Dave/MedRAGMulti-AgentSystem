@@ -30,3 +30,17 @@ desktop.ini
 .idea/
 *.swp
 *.swo
+
+
+
+# Runtime outputs
+agent-output/
+.next-id
+
+
+
+
+# Skills / experimental (your choice)
+readme-composer-skill/
+skill-creator/
+Agents.md

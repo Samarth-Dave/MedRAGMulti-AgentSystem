@@ -200,7 +200,7 @@ class LLMPool:
                            else "All slots exhausted.")
                     )
                     if attempt < n - 1:
-                        await asyncio.sleep(1)  # brief pause before rotating
+                        await asyncio.sleep(0.5)  # brief pause before rotating
                     continue
                 # Non-rate-limit error: propagate immediately
                 raise

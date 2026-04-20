@@ -57,7 +57,7 @@ MAX_GUIDELINE_RESULTS     = 5
 RRF_CANDIDATES            = 15   # top N after RRF fusion
 CHALLENGE_THRESHOLD       = 0.40
 CURRENT_YEAR              = 2026
-HYDE_ABSTRACTS_PER_QUERY  = 3    # hypothetical docs to generate per sub-query
+HYDE_ABSTRACTS_PER_QUERY  = 2    # hypothetical docs to generate per sub-query
 
 SCIMAGO_CSV   = TMP_DIR / "scimagojr.csv"
 GUIDELINES_DB = TMP_DIR / "guidelines.db"
@@ -116,7 +116,7 @@ def _get_embedding_model():
         for model_name in _EMBEDDING_MODELS:
             try:
                 _embedding_model = SentenceTransformer(model_name)
-                log.info(f"[Agent2] Loaded embedding model: {model_name}")
+                log.debug(f"[Agent2] Loaded embedding model: {model_name}")
                 return _embedding_model
             except RuntimeError as e:
                 err_str = str(e)
@@ -152,7 +152,9 @@ def preload_embedding_model() -> bool:
     Returns True if a model was loaded successfully, False otherwise.
     """
     global _model_load_failed
-    _model_load_failed = False  # reset sentinel so a clean sync load can proceed
+    if _embedding_model is not None:
+        return True
+    _model_load_failed = False  # reset sentinel only if model is not loaded yet
     model = _get_embedding_model()
     return model is not None
 
@@ -165,35 +167,29 @@ to the following clinical question. Write only the abstract text. No title, no a
 
 async def generate_hyde_abstracts(sub_query: str) -> list[str]:
     """
-    Generate HYDE_ABSTRACTS_PER_QUERY hypothetical PubMed abstracts for a sub-query.
-    Uses the pool at agent_idx=1 (Agent 2 / retrieval slot).
-    Falls back to empty list on failure.
+    Generate HyDE abstracts sequentially with a short delay between calls
+    to avoid rate-limit bursts.
     """
     pool = get_pool()
     abstracts: list[str] = []
-    tasks = [
-        pool.complete(
-            messages=[
-                {"role": "system", "content": _HYDE_SYSTEM},
-                {"role": "user",   "content": sub_query},
-            ],
-            agent_idx=1,
-            temperature=0.7,
-            max_tokens=300,
-        )
-        for _ in range(HYDE_ABSTRACTS_PER_QUERY)
-    ]
-    try:
-        responses = await asyncio.gather(*tasks, return_exceptions=True)
-        for r in responses:
-            if isinstance(r, Exception):
-                log.debug(f"[Agent2] HyDE generation error: {r}")
-                continue
-            text = r.choices[0].message.content.strip()
+    for i in range(HYDE_ABSTRACTS_PER_QUERY):
+        try:
+            if i > 0:
+                await asyncio.sleep(0.4)
+            response = await pool.complete(
+                messages=[
+                    {"role": "system", "content": _HYDE_SYSTEM},
+                    {"role": "user",   "content": sub_query},
+                ],
+                agent_idx=1,
+                temperature=0.7,
+                max_tokens=300,
+            )
+            text = response.choices[0].message.content.strip()
             if text:
                 abstracts.append(text)
-    except Exception as e:
-        log.warning(f"[Agent2] HyDE batch failed: {e}")
+        except Exception as e:
+            log.debug(f"[Agent2] HyDE generation error (attempt {i + 1}): {e}")
     log.debug(f"[Agent2] Generated {len(abstracts)} HyDE abstracts for: '{sub_query[:50]}'")
     return abstracts
 
@@ -325,7 +321,7 @@ def _load_scimago_if() -> dict[str, float]:
                 result[title] = sjr
             except ValueError:
                 pass
-    log.info(f"[Agent2] Loaded {len(result)} journal IF entries from Scimago.")
+    log.debug(f"[Agent2] Loaded {len(result)} journal IF entries from Scimago.")
     return result
 
 _IF_CACHE: dict[str, float] | None = None
@@ -456,7 +452,11 @@ async def search_pubmed(
             abstract  = " ".join(str(t) for t in abstract_obj.get("AbstractText", []))
             pmid      = str(citation["PMID"])
             pub_date  = art_info.get("Journal", {}).get("JournalIssue", {}).get("PubDate", {})
-            year      = int(str(pub_date.get("Year", CURRENT_YEAR)))
+            raw_year = pub_date.get("Year") or pub_date.get("MedlineDate", str(CURRENT_YEAR))
+            try:
+                year = int(str(raw_year)[:4])
+            except (ValueError, TypeError):
+                year = CURRENT_YEAR
             journal   = str(art_info.get("Journal", {}).get("Title", ""))
             authors_list = art_info.get("AuthorList", [])
             authors   = [
@@ -602,13 +602,52 @@ class RetrievalSpecialistAgent:
             return None
 
         intent: QueryIntent = message.payload
-        log.info(f"[Agent2] Retrieving evidence for: '{intent.raw_query[:60]}'")
-        log.info(f"[Agent2] Sub-queries: {intent.sub_queries}")
+        log.debug(f"[Agent2] Retrieving evidence for: '{intent.raw_query[:60]}'")
+        log.debug(f"[Agent2] Sub-queries: {intent.sub_queries}")
 
-        # ── Step 1: Retrieve from all sources across all sub-queries ─────────
+        # ── Step 1: Generate one HyDE abstract per sub-query to enrich retrieval ──
         sub_queries = intent.sub_queries or [intent.raw_query]
+        pool = get_pool()
 
-        pubmed_tasks = [search_pubmed(intent, self.ncbi_key, sq) for sq in sub_queries]
+        hyde_guide_tasks = [
+            pool.complete(
+                messages=[
+                    {"role": "system", "content": _HYDE_SYSTEM},
+                    {"role": "user", "content": sq},
+                ],
+                agent_idx=1,
+                temperature=0.5,
+                max_tokens=200,
+            )
+            for sq in sub_queries
+        ]
+        hyde_guide_responses = await asyncio.gather(*hyde_guide_tasks, return_exceptions=True)
+
+        enriched_sub_queries: list[str] = []
+        all_hyde_abstracts: list[str] = []
+        for sq, resp in zip(sub_queries, hyde_guide_responses):
+            if isinstance(resp, Exception):
+                enriched_sub_queries.append(sq)
+                log.debug(f"[Agent2] HyDE guide generation failed for sub-query: {resp}")
+                continue
+
+            hyde_text = resp.choices[0].message.content.strip()
+            if hyde_text:
+                all_hyde_abstracts.append(hyde_text)
+            key_phrase = _trim_subquery(hyde_text, max_words=6) if hyde_text else ""
+            if key_phrase and key_phrase.lower() not in sq.lower():
+                enriched_sq = f"{sq} {key_phrase}"
+            else:
+                enriched_sq = sq
+            enriched_sub_queries.append(enriched_sq)
+            log.debug(f"[Agent2] HyDE-enriched sub-query: '{enriched_sq[:80]}'")
+
+        if not enriched_sub_queries:
+            enriched_sub_queries = sub_queries
+
+        # ── Step 2: Retrieve from all sources across enriched sub-queries ────
+
+        pubmed_tasks = [search_pubmed(intent, self.ncbi_key, sq) for sq in enriched_sub_queries]
         loop = asyncio.get_event_loop()
         guidelines_task = loop.run_in_executor(None, search_guidelines_db, intent)
 
@@ -639,22 +678,17 @@ class RetrievalSpecialistAgent:
                 ),
             )
 
-        # ── Step 2: HyDE generation + dense embeddings ────────────────────────
-        hyde_abstracts_count = 0
-        hyde_abstracts: list[str] = []
-        for sq in sub_queries:
-            abstracts = await generate_hyde_abstracts(sq)
-            hyde_abstracts.extend(abstracts)
-        hyde_abstracts_count = len(hyde_abstracts)
+        # ── Step 3: Dense embeddings using HyDE guide abstracts ───────────────
+        hyde_abstracts_count = len(all_hyde_abstracts)
 
         # Embed all evidence texts + HyDE abstracts
         evidence_texts = [
             f"{ev.title}. {ev.abstract or ''}" for ev in all_evidence
         ]
         doc_embs  = embed_texts(evidence_texts)
-        hyde_embs = embed_texts(hyde_abstracts) if hyde_abstracts else None
+        hyde_embs = embed_texts(all_hyde_abstracts) if all_hyde_abstracts else None
 
-        # ── Step 3: Score each evidence item ─────────────────────────────────
+        # ── Step 4: Score each evidence item ─────────────────────────────────
         # Dense channel: cosine sim of each doc against mean HyDE embedding
         if doc_embs is not None and hyde_embs is not None:
             mean_hyde_emb = np.mean(hyde_embs, axis=0)
@@ -663,7 +697,7 @@ class RetrievalSpecialistAgent:
             dense_scores = [ev.credibility_score for ev in all_evidence]
 
         # BM25 channel: tokenized sub-query terms against evidence texts
-        query_tokens = " ".join(sub_queries).lower().split()
+        query_tokens = " ".join(enriched_sub_queries).lower().split()
         bm25_scores  = bm25_rank(query_tokens, evidence_texts)
 
         # Build ranked lists for RRF
@@ -688,7 +722,7 @@ class RetrievalSpecialistAgent:
         top_evidence = sorted(all_evidence, key=lambda e: e.rrf_score, reverse=True)
         top_evidence = top_evidence[:RRF_CANDIDATES]
 
-        # ── Step 4: Semantic Scholar citation enrichment ───────────────────────
+        # ── Step 5: Semantic Scholar citation enrichment ───────────────────────
         pmids = [ev.pmid for ev in top_evidence if ev.pmid]
         if pmids:
             citation_map = await get_semantic_scholar_citations(pmids)
@@ -701,7 +735,7 @@ class RetrievalSpecialistAgent:
                     )
                     ev.semantic_scholar_id = ev.pmid  # mark as enriched
 
-        # ── Step 5: Challenge flagging ────────────────────────────────────────
+        # ── Step 6: Challenge flagging ────────────────────────────────────────
         challenges: list[str] = []
         for ev in top_evidence:
             if ev.credibility_score < CHALLENGE_THRESHOLD:

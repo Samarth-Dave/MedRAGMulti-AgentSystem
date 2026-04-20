@@ -236,6 +236,7 @@ class IterativeController:
                     break
 
             # Step 3: Re-run Agent 2 → Agent 3 → Agent 4 for follow-up questions
+            self.bus.reset()
             followup_initial = AgentMessage(
                 sender=AgentID.ITERATIVE_CONTROLLER,
                 recipient=AgentID.RETRIEVAL,

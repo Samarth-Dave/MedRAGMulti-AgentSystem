@@ -204,7 +204,7 @@ async def selfrag_critique(
         if match:
             parsed = json.loads(match.group())
             if isinstance(parsed, list):
-                log.info(f"[Agent4] SELF-RAG scored {len(parsed)} sentences.")
+                log.debug(f"[Agent4] SELF-RAG scored {len(parsed)} sentences.")
                 return parsed
     except Exception as e:
         log.warning(f"[Agent4] SELF-RAG critique failed: {e}")
@@ -239,7 +239,7 @@ class SynthesisAgent:
 
         report: ValidationReport = message.payload
         query  = report.query_intent.raw_query
-        log.info(
+        log.debug(
             f"[Agent4] Synthesizing for: '{query[:60]}' — "
             f"{len(report.accepted)} accepted, cluster grade={report.cluster_grade}"
         )
@@ -292,11 +292,11 @@ class SynthesisAgent:
             all_selfrag_scores.extend(scores)
 
             if not weak_sents:
-                log.info(f"[Agent4] SELF-RAG round {round_num}: all sentences well-supported.")
+                log.debug(f"[Agent4] SELF-RAG round {round_num}: all sentences well-supported.")
                 selfrag_rounds = round_num
                 break
 
-            log.info(
+            log.debug(
                 f"[Agent4] SELF-RAG round {round_num}: "
                 f"{len(weak_sents)} weak sentence(s). Appending targeted re-retrieval note."
             )
@@ -327,7 +327,7 @@ class SynthesisAgent:
         )
 
         if needs_iteration:
-            log.info(
+            log.debug(
                 f"[Agent4] needs_iteration=True "
                 f"(confidence={final_confidence:.3f}, cluster_grade={report.cluster_grade})"
             )

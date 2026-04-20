@@ -16,7 +16,9 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
+import warnings
 
 from execution.utils import log
 from execution.models import AgentID, AgentMessage, MessageType, Answer
@@ -83,19 +85,22 @@ async def run_query(
     # ── Format terminal message ───────────────────────────────────────────────
     if terminal.message_type == MessageType.ANSWER:
         answer: Answer = terminal.payload
-        return {
+        result = {
             "status":              "answered",
             "query":               query,
             "answer":              answer.answer_text,
-            "confidence_score":    answer.confidence_score,
+            "confidence_score":    round(answer.confidence_score, 3),
             "evidence_grades":     answer.evidence_grades,
             "citations":           [c.model_dump(exclude_none=True) for c in answer.citations],
             "disclaimer":          answer.disclaimer,
-            # v2 additions
-            "iteration_depth":     answer.iteration_depth,
-            "kg_paths":            answer.kg_paths,
-            "self_rag_rounds":     answer.self_rag_critique_rounds,
         }
+        if logging.getLogger().getEffectiveLevel() <= logging.DEBUG:
+            result["_debug"] = {
+                "iteration_depth": answer.iteration_depth,
+                "kg_paths": answer.kg_paths,
+                "self_rag_rounds": answer.self_rag_critique_rounds,
+            }
+        return result
 
     if terminal.message_type == MessageType.REJECT:
         return {
@@ -124,6 +129,20 @@ async def run_query(
 
 
 def main() -> None:
+    # ── Suppress noisy third-party library output ────────────────────────────
+    os.environ["TOKENIZERS_PARALLELISM"] = "false"
+    os.environ["TRANSFORMERS_VERBOSITY"] = "error"
+    os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
+    os.environ["SENTENCE_TRANSFORMERS_HOME"] = os.path.join(
+        os.path.expanduser("~"), ".cache", "sentence_transformers"
+    )
+
+    warnings.filterwarnings("ignore", category=FutureWarning, module="spacy")
+    logging.getLogger("sentence_transformers").setLevel(logging.ERROR)
+    logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+    logging.getLogger("transformers").setLevel(logging.ERROR)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
     parser = argparse.ArgumentParser(description="Medical QA Multi-Agent System v2.0")
     parser.add_argument("--query",      required=True,    help="The medical question to answer")
     parser.add_argument("--timeout",    type=float, default=180.0,  help="Timeout in seconds")

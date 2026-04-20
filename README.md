@@ -8,6 +8,27 @@
 
 A research-backed medical question answering pipeline upgraded from a flat 4-agent system to a 6-layer, iterative architecture grounded in 12 peer-reviewed papers. Moves from single-document, C-grade retrieval to multi-document, A/B-grade clinically reliable QA.
 
+## Patch Update (2026-04-20) - Stability And Reliability Fix Pack
+
+The repository now includes a post-v2 patch pack that resolved 12 architecture flaws identified during live runs.
+
+| Fix ID | Area | What was fixed |
+|---|---|---|
+| F1 | Agent 1 ambiguity | Removed broken multi-entity escalation rule that falsely escalated valid expert queries |
+| F2 | Agent 1 pipeline order | Ambiguity check moved after sub-query decomposition so decomposition is not bypassed |
+| F3 | Agent 2 HyDE | HyDE burst behavior throttled to avoid rate-limit spikes |
+| F4 | Model preloading | Preload guards added so embedding/cross-encoder preloads do not re-trigger unnecessary resets |
+| F5 | Logging noise | Suppressed noisy third-party logs/warnings (transformers, HF Hub, httpx chatter) |
+| F6 | Medical domain gate | Domain check now trusts spaCy medical labels even when UMLS resolution is unavailable |
+| F7 | Iterative queue isolation | Message bus reset added between iterative runs to prevent stale queue bleed-over |
+| F8 | HyDE retrieval timing | HyDE is now used before PubMed retrieval to enrich search terms (recall-first) |
+| F9 | LLM retry behavior | Sleep retained only for confirmed 429 rotation; non-rate-limit errors surface immediately |
+| F10 | User JSON output | Internal pipeline fields moved behind debug-only `_debug` block |
+| F11 | Log levels | Internal pipeline chatter moved to DEBUG, while key lifecycle events remain INFO |
+| F12 | PubMed year parsing | Robust parsing added for MedlineDate formats (e.g., `2023 Jan-Feb`) |
+
+Detailed engineering log: `agent-output/medrag-architecture-fixes-applied.md`
+
 ## What Changed in v2.0
 
 | Component | v1 | v2 |
@@ -30,7 +51,7 @@ graph TD
     O[Orchestrator] --> A1[Agent 1: Query Analyzer]
     A1 -->|sub_queries + RXNORM synonyms| A2[Agent 2: Retrieval Specialist]
 
-    A2 -->|HyDE abstracts| H[BioLORD Dense Embeddings]
+    A2 -->|HyDE guide abstract| H[BioLORD Dense Embeddings]
     A2 -->|query tokens| B[BM25 Sparse Channel]
     H & B -->|RRF Fusion| A2
     A2 -->|top-15 candidates + real citations| A3[Agent 3: Validation Specialist]
@@ -137,14 +158,18 @@ NLP_PROJECT/
 - **v2**: RXNORM synonym expansion via free NCBI RxNav API
 - **v2**: Multi-intent classification (clinical / drug / safety / diagnostic)
 - **v2**: Groq CoT sub-query decomposition → 1–4 atomic sub-questions
+- **patch**: ambiguity escalation now runs after decomposition; multi-entity queries are no longer auto-escalated
+- **patch**: medical-domain detection accepts spaCy medical entities even when UMLS lookups timeout
 
 ### Agent 2 — Retrieval Specialist
 - Pulls evidence from PubMed, ClinicalTrials.gov, SQLite guidelines
-- **v2**: HyDE — generates 3 hypothetical PubMed abstracts per sub-query via Groq
+- **patch**: HyDE guide abstract is generated before retrieval to enrich PubMed sub-queries
+- **patch**: HyDE generation path throttled (sequential gap + reduced burst pressure)
 - **v2**: BioLORD-2023-C dense embeddings + BM25 sparse channel in parallel
 - **v2**: Reciprocal Rank Fusion (k=60) merges all ranked lists
 - **v2**: Semantic Scholar batch API for real citation counts
 - Returns **top-15 candidates** (v1: top-1)
+- **patch**: PubMed year parsing now supports `MedlineDate` strings safely
 
 ### Agent 3 — Validation Specialist (NO LLM)
 - **v2**: Cross-encoder re-ranking with `ms-marco-MiniLM-L-6-v2` → keeps top-8
@@ -153,6 +178,7 @@ NLP_PROJECT/
 - **v2**: Cluster-level GRADE aggregation (weighted average over top-5)
 - MedlinePlus API cross-check (v1 retained)
 - Per-document GRADE (A/B/C/D) assignment (v1 logic retained)
+- **patch**: preload guard avoids unnecessary cross-encoder preload resets
 
 ### Agent 4 — Synthesis Agent
 - Consensus and contradiction safety gates (v1 retained)
@@ -166,7 +192,8 @@ NLP_PROJECT/
 - Generates 2–3 follow-up sub-questions via Groq targeting evidence gaps
 - Re-runs Agents 2→4 for follow-up questions only
 - Merges evidence and citations across iterations
-- Max 3 iterations; tracks `iteration_depth` in output JSON
+- Max 3 iterations; tracks `iteration_depth` internally (visible in DEBUG output metadata)
+- **patch**: resets MessageBus queue/history before each follow-up run to prevent stale-message bleed
 
 ## Setup Guide
 
@@ -270,15 +297,40 @@ Optional flags:
   "confidence_score": 0.847,
   "evidence_grades": ["A", "A", "B", "B", "C"],
   "citations": [...],
-  "disclaimer": "⚠️ This information is for educational purposes only...",
-  "iteration_depth": 1,
-  "kg_paths": [
-    "Metformin→TREATS→Type 2 Diabetes Mellitus",
-    "Metformin→ACTIVATES_PATHWAY→AMPK Signalling Pathway→RELEVANT_TO→Type 2 Diabetes Mellitus"
-  ],
-  "self_rag_rounds": 1
+  "disclaimer": "⚠️ This information is for educational purposes only..."
 }
 ```
+
+### Example Output (DEBUG mode)
+
+When `--log-level DEBUG` is used, internal metadata is included under `_debug`.
+
+```json
+{
+  "status": "answered",
+  "query": "What are first-line treatments for type 2 diabetes?",
+  "answer": "...",
+  "confidence_score": 0.847,
+  "evidence_grades": ["A", "A", "B", "B", "C"],
+  "citations": [...],
+  "disclaimer": "⚠️ This information is for educational purposes only...",
+  "_debug": {
+    "iteration_depth": 1,
+    "kg_paths": [
+      "Metformin→TREATS→Type 2 Diabetes Mellitus",
+      "Metformin→ACTIVATES_PATHWAY→AMPK Signalling Pathway→RELEVANT_TO→Type 2 Diabetes Mellitus"
+    ],
+    "self_rag_rounds": 1
+  }
+}
+```
+
+## Logging And Diagnostics Behavior
+
+- INFO level now emphasizes high-signal lifecycle events (INTENT/EVIDENCE/VALIDATION/ANSWER/REJECT/ESCALATE).
+- Internal algorithm chatter (decomposition internals, reranker internals, SELF-RAG internals) is DEBUG.
+- LLM pool retry waits are applied only for confirmed 429 rotation.
+- Runtime startup suppresses noisy third-party warnings/progress output for cleaner terminals.
 
 ## Testing
 
@@ -406,3 +458,5 @@ v2 evaluation metrics reported:
 - Agent-generated planning artifacts: `agent-output/`
 - README composition skill assets: `readme-composer-skill/`
 - Skill authoring/evaluation toolkit: `skill-creator/`
+- Post-fix implementation report: `agent-output/medrag-architecture-fixes-applied.md`
+- Deep walkthrough and jargon guide: `EXPLANATION_WALKTHROUGH.md`

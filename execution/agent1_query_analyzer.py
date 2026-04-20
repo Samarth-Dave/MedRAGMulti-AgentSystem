@@ -64,7 +64,7 @@ def _load_nlp():
     for model in model_priority:
         try:
             nlp = spacy.load(model)
-            log.info(f"[Agent1] spaCy model loaded: {model}")
+            log.debug(f"[Agent1] spaCy model loaded: {model}")
             return nlp
         except OSError:
             continue
@@ -211,7 +211,7 @@ async def decompose_query(raw_query: str) -> list[str]:
             parsed = json.loads(match.group())
             if isinstance(parsed, list) and all(isinstance(x, str) for x in parsed):
                 sub_queries = [q.strip() for q in parsed if q.strip()]
-                log.info(f"[Agent1] Decomposed into {len(sub_queries)} sub-queries.")
+                log.debug(f"[Agent1] Decomposed into {len(sub_queries)} sub-queries.")
                 return sub_queries[:MAX_SUB_QUERIES]
     except Exception as e:
         log.warning(f"[Agent1] Sub-query decomposition failed: {e}")
@@ -234,7 +234,25 @@ def extract_entities(text: str) -> list[dict]:
 # ── Domain classification ─────────────────────────────────────────────────────
 
 def is_medical_query(entities: list[MedicalEntity]) -> bool:
-    """Returns True if the query contains at least MIN_ENTITIES_FOR_MEDICAL resolved CUIs."""
+    """
+    Returns True if the query contains medical entities.
+    Accepts entities identified by spaCy NER (bc5cdr labels) even if
+    UMLS CUI resolution timed out.
+    """
+    medical_labels = {
+        "DISEASE",
+        "CHEMICAL",
+        "GENE",
+        "PROTEIN",
+        "PROCEDURE",
+        "DRUG",
+        "BODY_PART",
+        "SIGN_SYMPTOM",
+    }
+    ner_confirmed = [e for e in entities if e.label.upper() in medical_labels]
+    if len(ner_confirmed) >= MIN_ENTITIES_FOR_MEDICAL:
+        return True
+
     resolved = [e for e in entities if e.cui is not None]
     return len(resolved) >= MIN_ENTITIES_FOR_MEDICAL
 
@@ -242,27 +260,22 @@ def is_medical_query(entities: list[MedicalEntity]) -> bool:
 def detect_ambiguity(raw_query: str, entities: list[MedicalEntity]) -> tuple[bool, str | None]:
     """
     Detect ambiguity in the query.
-    Returns (is_ambiguous, clarification_message).
+    Only escalate queries that are genuinely impossible to process:
+    - Extremely short with zero medical context
+    - Pure pronoun/vague reference with no entities at all
+    Multi-entity queries are intentionally NOT escalated.
     """
     tokens = raw_query.lower().split()
 
-    # Too short with no entities
-    if len(tokens) < 5 and not entities:
+    # Too short AND no entities at all
+    if len(tokens) < 4 and not entities:
         return True, "The query is too brief. Please describe your medical question in more detail."
 
-    # Vague pronoun references
-    vague_terms = {"it", "this", "that", "they", "them", "the condition", "the disease", "the drug"}
-    if any(t in vague_terms for t in tokens) and len(entities) < 2:
-        return True, "The query contains vague references. Please specify the exact condition or medication."
-
-    # No relationship word between entities (when ≥2 entities)
-    relation_words = {"treat", "cause", "interact", "prevent", "diagnose", "dose", "effect",
-                      "side", "for", "with", "versus", "vs", "compare", "alternative"}
-    if len(entities) >= 2 and not any(t in relation_words for t in tokens):
-        return True, (
-            f"Found multiple medical terms ({', '.join(e.text for e in entities[:2])}) "
-            "but the relationship is unclear. Please rephrase your question."
-        )
+    # Pure vague pronoun with zero entities (e.g. "what about it?")
+    vague_terms = {"it", "this", "that", "they", "them"}
+    if all(t in vague_terms for t in tokens if not t.startswith("?")):
+        if not entities:
+            return True, "The query contains only vague references. Please specify the exact condition or medication."
 
     return False, None
 
@@ -287,7 +300,7 @@ class QueryAnalyzerAgent:
             return None
 
         raw_query: str = message.payload
-        log.info(f"[Agent1] Processing query: '{raw_query[:80]}'")
+        log.debug(f"[Agent1] Processing query: '{raw_query[:80]}'")
 
         # ── Step 1: NER ───────────────────────────────────────────────────────
         raw_entities = extract_entities(raw_query)
@@ -349,15 +362,15 @@ class QueryAnalyzerAgent:
                 ),
             )
 
-        # ── Step 4: Ambiguity check ───────────────────────────────────────────
-        is_ambiguous, clarification = detect_ambiguity(raw_query, medical_entities)
-
-        # ── Step 5: Intent classification (v2) ───────────────────────────────
+        # ── Step 4: Intent classification (v2) ───────────────────────────────
         intent_type = classify_intent(raw_query, medical_entities)
-        log.info(f"[Agent1] Intent classified as: {intent_type.value}")
+        log.debug(f"[Agent1] Intent classified as: {intent_type.value}")
 
-        # ── Step 6: Sub-query decomposition via LLM CoT (v2) ─────────────────
+        # ── Step 5: Sub-query decomposition via LLM CoT (v2) ─────────────────
         sub_queries = await decompose_query(raw_query)
+
+        # ── Step 6: Ambiguity check — AFTER decomposition ────────────────────
+        is_ambiguous, clarification = detect_ambiguity(raw_query, medical_entities)
 
         intent = QueryIntent(
             raw_query=raw_query,
